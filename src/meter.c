@@ -13,6 +13,8 @@ static void (*attach)(void *, audio_cb, void *);
 static void (*detach)(void *, audio_cb, void *);
 static bool (*is_muted)(const void *);
 static bool (*is_removed)(const void *);
+static uint32_t (*get_output_flags)(const void *);
+enum { OBS_SOURCE_AUDIO = 1u << 1 };
 
 struct input { void *source; volatile LONG peak; };
 static struct input inputs[2];
@@ -44,13 +46,14 @@ __declspec(dllexport) int mw_init(void)
 {
     HMODULE obs = GetModuleHandleW(L"obs.dll");
     if (!obs) return 0;
-    get_source = (void *(*)(const char *))GetProcAddress(obs, "obs_get_source_by_name");
-    release_source = (void (*)(void *))GetProcAddress(obs, "obs_source_release");
-    attach = (void (*)(void *, audio_cb, void *))GetProcAddress(obs, "obs_source_add_audio_capture_callback");
-    detach = (void (*)(void *, audio_cb, void *))GetProcAddress(obs, "obs_source_remove_audio_capture_callback");
-    is_muted = (bool (*)(const void *))GetProcAddress(obs, "obs_source_muted");
-    is_removed = (bool (*)(const void *))GetProcAddress(obs, "obs_source_removed");
-    return get_source && release_source && attach && detach && is_muted && is_removed;
+    get_source = (void *)GetProcAddress(obs, "obs_get_source_by_name");
+    release_source = (void *)GetProcAddress(obs, "obs_source_release");
+    attach = (void *)GetProcAddress(obs, "obs_source_add_audio_capture_callback");
+    detach = (void *)GetProcAddress(obs, "obs_source_remove_audio_capture_callback");
+    is_muted = (void *)GetProcAddress(obs, "obs_source_muted");
+    is_removed = (void *)GetProcAddress(obs, "obs_source_removed");
+    get_output_flags = (void *)GetProcAddress(obs, "obs_source_get_output_flags");
+    return get_source && release_source && attach && detach && is_muted && is_removed && get_output_flags;
 }
 
 static void unbind(struct input *input)
@@ -74,7 +77,10 @@ __declspec(dllexport) int mw_poll(unsigned slot, const char *name, int *muted, i
     if (slot >= 2 || !name || !muted || !changed) return -2;
     struct input *input = &inputs[slot];
     void *source = get_source(name);
-    if (source && is_removed(source)) { release_source(source); source = NULL; }
+    if (source && (is_removed(source) || !(get_output_flags(source) & OBS_SOURCE_AUDIO))) {
+        release_source(source);
+        source = NULL;
+    }
     *changed = source != input->source;
     *muted = 0;
     if (*changed) {
