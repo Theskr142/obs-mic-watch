@@ -1,0 +1,5 @@
+/mic-watch.dll
+/*.lib
+/demo/*.wav
+__pycache__/
+/dist/
